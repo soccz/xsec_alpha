@@ -88,12 +88,9 @@ def test_default_champion_follows_holdout_verdict(tmp_path):
                                                     "action_long": "not_shown", "action_short": "shown"},
                "range": {"4": {"model": "R2"}, "24": {"model": "R2"}},
                "trades": {"long": {"mean_net_pct": -0.2}, "short": {"mean_net_pct": 0.3}}}
-    path = report.ROOT / "output" / "btc" / "_test_verdict.json"
+    path = tmp_path / "verdict.json"
     path.write_text(json.dumps(verdict))
-    try:
-        champ = report.default_champion(path)
-    finally:
-        path.unlink()
+    champ = report.default_champion(path)
     assert champ["models"] == {"4": "B0", "24": "R2"}
     assert champ["challengers"] == [{"model": "R2", "h": 4}]
     assert champ["actions"] == {"long": False, "short": True}

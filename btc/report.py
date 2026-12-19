@@ -65,7 +65,15 @@ def default_champion(verdict_path=VERDICT):
     actions = {side: verdict["verdict"][f"action_{side}"] == "shown" for side in ("long", "short")}
     trades = {side: verdict["trades"][side] for side in ("long", "short")}
     return {"models": models, "challengers": challengers, "actions": actions, "holdout_trades": trades,
-            "source": str(Path(verdict_path).relative_to(ROOT)), "prereg_commit": verdict["prereg_commit"]}
+            "source": _display_path(verdict_path), "prereg_commit": verdict["prereg_commit"]}
+
+
+def _display_path(path):
+    path = Path(path).resolve()
+    try:
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
 
 
 def load_champion(path=CHAMPION, verdict_path=VERDICT):
