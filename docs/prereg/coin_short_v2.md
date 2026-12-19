@@ -84,4 +84,14 @@ trades manually and decides.
 
 ## Amendments
 
-(none)
+1. **Cost raised from 22 bp to 35 bp** (2026-12-20 ~02:10 KST).
+   - When it was made: before any window counted. The first counted window, T =
+     2026-12-19T23:00Z, matures after 2026-12-20T05:05Z.
+   - Why: §2 prices use 1m candle *opens*, which carry no bid/ask spread.
+   - Evidence, from the entry-timing diagnostic (`output/diagnostics/entry_timing.json`):
+     - The same 158 audit windows scored on candle opens average 0.129 pp/window more
+       than on the real Bitget bid/ask quotes. The correlation between the two is 0.988.
+     - So the spread on these coins is about 13 bp per round trip, on top of the 22 bp.
+   - The same diagnostic answered a separate question: entering at T+5min instead of
+     T+1h changes little (+0.21% vs +0.25%/window). This changes no rule here.
+   - Secondary hedged metric: the BTC leg keeps 12 bp.
