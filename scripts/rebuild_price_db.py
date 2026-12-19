@@ -52,12 +52,16 @@ def apply_repair(conn, backfill=BACKFILL, rel_tol=1e-9):
             "SELECT CAST(substr(timestamp, 12, 2) AS INTEGER) AS h, COUNT(*) FROM fixes GROUP BY h ORDER BY h")}
     report["upbit_live_volume_share_at_differing"] = conn.execute(
         "SELECT AVG(live_volume / NULLIF(volume, 0)) FROM fixes").fetchone()[0]
-    conn.execute("""UPDATE crypto_data SET open=f.open, high=f.high, low=f.low, close=f.close, volume=f.volume
-        FROM fixes f WHERE f.timestamp = crypto_data.timestamp AND f.market = crypto_data.market""")
-    report["upbit_not_in_backfill"] = conn.execute("""SELECT COUNT(*) FROM crypto_data c
-        WHERE c.timestamp >= '2021-01-01' AND NOT EXISTS
-        (SELECT 1 FROM bf.candles b WHERE b.market=c.market AND b.ts_utc=c.timestamp)""").fetchone()[0]
+    # Keyed overwrite through the (timestamp, market) primary key. An UPDATE ... FROM over the
+    # 7M-row table ran >20 min without writing on 2026-12-20; this path is index-driven.
+    conn.execute("""INSERT OR REPLACE INTO crypto_data (timestamp, market, open, high, low, close, volume)
+        SELECT timestamp, market, open, high, low, close, volume FROM fixes""")
     conn.commit()
+    # Rows the backfill could not confirm (delisted names). Counted by difference: a correlated
+    # NOT EXISTS cannot use the TEXT index on bf.ts_utc against this NUMERIC (DATETIME) column
+    # and scanned for >20 min on the full table (2026-12-20).
+    since = conn.execute("SELECT COUNT(*) FROM crypto_data WHERE timestamp >= '2021-01-01'").fetchone()[0]
+    report["upbit_not_in_backfill"] = since - report["upbit_compared"]
     conn.execute("DROP TABLE temp.fixes")
     conn.execute("DETACH DATABASE bf")
     before = conn.execute("SELECT COUNT(*) FROM binance_data").fetchone()[0]
