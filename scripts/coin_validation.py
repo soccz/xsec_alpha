@@ -20,7 +20,13 @@ sys.path.insert(0, str(ROOT))
 
 from btc.model import newey_west_t  # noqa: E402
 
-FIRST_SIGNAL = pd.Timestamp("2026-12-19T23:00:00Z")  # first anchor strictly after registration (17:00:36Z)
+# Registered tests. v2 was superseded by the 2026-12-20 cutover (repaired price DB, closed-bar
+# scoring, retrained model): prereg v2 section 4 splits the series at a model/feature change.
+VERSIONS = {
+    "v2": {"first": "2026-12-19T23:00:00Z", "superseded_from": "2026-12-20T05:00:00Z"},
+    "v3": {"first": "2026-12-20T05:00:00Z", "superseded_from": None},
+}
+FIRST_SIGNAL = pd.Timestamp(VERSIONS["v2"]["first"])  # first anchor strictly after v2 registration (17:00:36Z)
 ANCHORS = (5, 11, 17, 23)
 COST = 0.0035  # 22 bp fees/slippage + 13 bp measured bid/ask spread (prereg amendment 1)
 HEDGE_COST = 0.0012
@@ -30,6 +36,20 @@ OUT = ROOT / "output/coin_validation_v2.json"
 CACHE = ROOT / "output/diagnostics/coin_validation_cache.json"
 LOOKS_LOG = ROOT / "docs/prereg/coin_short_v2_looks.jsonl"
 VERDICT = ROOT / "docs/prereg/coin_short_v2_verdict.json"
+
+
+def use_version(version):
+    """Point the module-level paths and window range at one registered test."""
+    global OUT, LOOKS_LOG, VERDICT, FIRST_SIGNAL, LAST_SIGNAL
+    spec = VERSIONS[version]
+    OUT = ROOT / f"output/coin_validation_{version}.json"
+    LOOKS_LOG = ROOT / f"docs/prereg/coin_short_{version}_looks.jsonl"
+    VERDICT = ROOT / f"docs/prereg/coin_short_{version}_verdict.json"
+    FIRST_SIGNAL = pd.Timestamp(spec["first"])
+    LAST_SIGNAL = pd.Timestamp(spec["superseded_from"]) if spec["superseded_from"] else None
+
+
+LAST_SIGNAL = None
 API = "https://api.bitget.com/api/v2/mix/market"
 _HEADERS = {"User-Agent": "xsec-validation/1.0"}
 
@@ -134,7 +154,7 @@ def run(now=None, notify=False):
     cache = json.loads(CACHE.read_text()) if CACHE.exists() else {}
     state = json.loads(OUT.read_text()) if OUT.exists() else {"windows": {}}
     signal = FIRST_SIGNAL
-    while signal + pd.Timedelta(hours=6, minutes=10) <= now:
+    while signal + pd.Timedelta(hours=6, minutes=10) <= now and (LAST_SIGNAL is None or signal < LAST_SIGNAL):
         key = signal.isoformat()
         if state["windows"].get(key, {}).get("status") not in ("valid", "excluded"):
             result = window(signal, cache, now)
@@ -156,6 +176,12 @@ def run(now=None, notify=False):
                 from btc.notify import send
                 send(f"<b>코인 SHORT v2 중간판정 n={n}</b>\n평균 {look['mean_pct']:+.2f}%/회 · t {look['nw_t']:+.2f}\n"
                      f"판정 {look['verdict']} (docs/prereg/coin_short_v2.md)")
+    if LAST_SIGNAL is not None and now >= LAST_SIGNAL and not VERDICT.exists():
+        done_windows = signal >= LAST_SIGNAL  # every window before the split has been attempted
+        if done_windows:
+            VERDICT.write_text(json.dumps({"verdict": "SUPERSEDED", "n": len(valid), "superseded_from": LAST_SIGNAL.isoformat(),
+                                           "reason": "model/feature change at the 2026-12-20 cutover (prereg v2 section 4)",
+                                           "evaluated_at": now.isoformat()}, indent=2) + "\n")
     excluded = sum(1 for w in state["windows"].values() if w.get("status") == "excluded")
     state["summary"] = {"generated_at": now.isoformat(), "valid": len(valid), "excluded": excluded,
                         "running": ({**evaluate(valid, len(valid)), "verdict": "not_a_look"}
@@ -168,8 +194,11 @@ def run(now=None, notify=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--notify", action="store_true")
+    parser.add_argument("--version", choices=sorted(VERSIONS), action="append")
     args = parser.parse_args()
-    print(json.dumps(run(notify=args.notify), indent=2, default=float))
+    for version in args.version or sorted(VERSIONS):
+        use_version(version)
+        print(version, json.dumps(run(notify=args.notify), indent=2, default=float))
 
 
 if __name__ == "__main__":

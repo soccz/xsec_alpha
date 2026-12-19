@@ -63,3 +63,21 @@ def test_looks_are_recorded_once(tmp_path, monkeypatch):
     looks = [json.loads(l) for l in (tmp_path / "LOOKS_LOG.json").read_text().splitlines()]
     assert [l["n"] for l in looks] == [120] and looks[0]["verdict"] == "FUTILE"
     assert json.loads((tmp_path / "VERDICT.json").read_text())["verdict"] == "FUTILE"
+
+
+def test_v2_is_superseded_at_the_cutover_and_v3_starts_there(tmp_path, monkeypatch):
+    monkeypatch.setattr(cv, "ROOT", tmp_path)
+    (tmp_path / "docs/prereg").mkdir(parents=True)
+    (tmp_path / "output/diagnostics").mkdir(parents=True)
+    monkeypatch.setattr(cv, "CACHE", tmp_path / "cache.json")
+    seen = []
+    monkeypatch.setattr(cv, "window", lambda s, c, n: seen.append(s) or {"status": "valid", "x": 0.001})
+    now = pd.Timestamp("2026-12-21T12:00Z")
+    cv.use_version("v2")
+    cv.run(now=now)
+    assert all(s < pd.Timestamp("2026-12-20T05:00Z") for s in seen) and len(seen) == 1
+    assert json.loads((tmp_path / "docs/prereg/coin_short_v2_verdict.json").read_text())["verdict"] == "SUPERSEDED"
+    seen.clear()
+    cv.use_version("v3")
+    cv.run(now=now)
+    assert seen[0] == pd.Timestamp("2026-12-20T05:00Z") and not (tmp_path / "docs/prereg/coin_short_v3_verdict.json").exists()
