@@ -7,7 +7,9 @@ from typing import Optional
 
 from config import config
 from utils.logger import logger
-from data.database import save_data, get_db_connection, init_db
+from data.database import save_data, get_db_connection, init_db, upsert_candles
+
+REFRESH_BARS = 3  # newest stored hours re-fetched and overwritten on every collection
 
 
 def _request_upbit_json(url: str, params: dict, timeout: int = 10):
@@ -63,7 +65,7 @@ def _save_candles(data: list, market: str):
     df = df[["timestamp", "open", "high", "low", "close", "volume"]]
     df["market"] = market
     df.drop_duplicates(subset=["timestamp", "market"], inplace=True)
-    save_data(df, "crypto_data")
+    upsert_candles(df, "crypto_data")
 
 
 def collect_market_data(market: str, days: int = 120):
@@ -76,6 +78,9 @@ def collect_market_data(market: str, days: int = 120):
     else:
         to_datetime = (datetime.utcnow() + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S")
 
+    # Re-fetch the newest stored bars: one collected minutes after it opened was stored
+    # half-formed and, with an append-only cutoff, was never completed (2026-12-20 finding).
+    cutoff = last_ts - timedelta(hours=REFRESH_BARS) if last_ts else None
     all_data = []
     while True:
         params = {"market": market, "count": 200, "to": to_datetime}
@@ -91,7 +96,7 @@ def collect_market_data(market: str, days: int = 120):
             stop = False
             for candle in data:
                 ts = datetime.strptime(candle["candle_date_time_utc"], "%Y-%m-%dT%H:%M:%S")
-                if ts > last_ts:
+                if ts > cutoff:
                     new_data.append(candle)
                 else:
                     stop = True
