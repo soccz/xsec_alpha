@@ -1,0 +1,11 @@
+[Unit]
+Description=xsec_alpha BTC 4h range report at 4h candle closes (09:00 KST slot +5 min, after xsec-measure)
+
+[Timer]
+OnCalendar=*-*-* 04,08,12,16,20:00:40 UTC
+OnCalendar=*-*-* 00:05:40 UTC
+Persistent=false
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

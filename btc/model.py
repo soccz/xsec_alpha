@@ -135,8 +135,11 @@ def mean_interval_score(q, y):
     return sum(scores) / len(scores)
 
 
-def aci_bands(sigma, realized, h, alpha, gamma=ACI_GAMMA, alpha0=None):
-    """Adaptive conformal (Gibbs & Candes 2021) on the FHS quantile level; delayed updates."""
+def aci_bands(sigma, realized, h, alpha, gamma=ACI_GAMMA, alpha0=None, method="fhs"):
+    """Adaptive conformal (Gibbs & Candes 2021) on the quantile level; delayed updates.
+
+    method "fhs": empirical quantiles of past standardized outcomes; "gauss": normal quantiles (B0).
+    """
     z = (realized / sigma).replace([np.inf, -np.inf], np.nan).to_numpy()
     sig = sigma.to_numpy()
     y = realized.to_numpy()
@@ -150,13 +153,18 @@ def aci_bands(sigma, realized, h, alpha, gamma=ACI_GAMMA, alpha0=None):
         if j >= 0 and np.isfinite(lo[j]) and np.isfinite(y[j]):
             err = float(y[j] < lo[j] or y[j] > hi[j])
             a = a + gamma * (alpha - err)
-        hist = z[max(0, i - lag - window + 1): i - lag + 1] if i - lag >= 0 else z[:0]
-        hist = hist[np.isfinite(hist)]
-        if len(hist) < minimum or not np.isfinite(sig[i]):
+        if not np.isfinite(sig[i]):
             continue
         level = float(np.clip(a, 0.002, 0.998))
+        if method == "gauss":
+            lo[i], hi[i] = norm.ppf([level / 2, 1 - level / 2]) * sig[i]
+        else:
+            hist = z[max(0, i - lag - window + 1): i - lag + 1] if i - lag >= 0 else z[:0]
+            hist = hist[np.isfinite(hist)]
+            if len(hist) < minimum:
+                continue
+            lo[i], hi[i] = np.quantile(hist, [level / 2, 1 - level / 2]) * sig[i]
         levels[i] = level
-        lo[i], hi[i] = np.quantile(hist, [level / 2, 1 - level / 2]) * sig[i]
     idx = sigma.index
     return pd.Series(lo, idx), pd.Series(hi, idx), pd.Series(levels, idx), a
 
@@ -302,6 +310,30 @@ def forecast_table(klines, h, model, bars):
     realized = forward_log_return(klines, h).reindex(bars)
     q = gaussian_quantiles(sigma) if model == "B0" else fhs_quantiles(sigma, realized, h)
     return sigma, realized, q
+
+
+def live_bands(klines, model, h):
+    """Bands for the newest report, with ACI replayed over the whole stored history.
+
+    ACI only ever uses outcomes that closed before each report, so replaying it is the
+    same online procedure; replaying instead of persisting state keeps it deterministic.
+    Returns log-return offsets for the last report bar plus the history used for grading.
+    """
+    bars = report_bars(klines)
+    r = log_returns(klines)
+    sigma = sigma_at(r, h, bars, model)
+    realized = forward_log_return(klines, h).reindex(bars)
+    method = "gauss" if model == "B0" else "fhs"
+    out = {"sigma": float(sigma.iloc[-1]), "bar": bars[-1]}
+    for a in INTERVALS:
+        lo, hi, level, _ = aci_bands(sigma, realized, h, a, method=method)
+        key = int(round((1 - a) * 100))
+        out[f"lo{key}"], out[f"hi{key}"], out[f"level{key}"] = float(lo.iloc[-1]), float(hi.iloc[-1]), float(level.iloc[-1])
+    if method == "gauss":
+        out["median"] = 0.0
+    else:
+        out["median"] = float(fhs_quantiles(sigma, realized, h, levels=(0.5,))[0.5].iloc[-1])
+    return out
 
 
 def trade_levels(price, q24):
