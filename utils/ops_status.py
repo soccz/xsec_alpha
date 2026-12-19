@@ -16,6 +16,7 @@ SERVICE_FOR_CHECK = {
     "FORECAST_BACKUP": "xsec-experiment-supervisor.service",
     "DB_BACKUP": "xsec-backup.service",
     "EVIDENCE_OFFHOST": "xsec-evidence-offhost.service",
+    "BTC_REPORT": "xsec-btc-report.service",
 }
 
 
@@ -44,6 +45,20 @@ def _last_db_backup(log_path):
         if match:
             return datetime.strptime(match.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc).isoformat()
     return None
+
+
+def _last_btc_report(path):
+    """Newest BTC 4h report row: when it was recorded and whether Telegram confirmed it."""
+    import sqlite3
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        try:
+            row = conn.execute("SELECT created_at, sent FROM reports ORDER BY issue_time DESC LIMIT 1").fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return {}
+    return {"checked_at": row[0], "sent": bool(row[1])} if row else {}
 
 
 def operational_checks(root=ROOT, now=None, secondary=None):
@@ -110,6 +125,10 @@ def operational_checks(root=ROOT, now=None, secondary=None):
             if overdue:
                 checks.append(("OPERATING_PUBLICATION", state, "checked_at", 30,
                                (acceptance.get("publication") or {}).get("status") == "verified"))
+    btc_ledger = root / "output/btc/ledger.sqlite"
+    if btc_ledger.exists():  # 4h cadence + one missed slot of slack
+        last = _last_btc_report(btc_ledger)
+        checks.append(("BTC_REPORT", last, "checked_at", 300, last.get("sent") is True))
     for name, doc, key, max_minutes, good in checks:
         try:
             age = (now - datetime.fromisoformat(doc[key])).total_seconds() / 60

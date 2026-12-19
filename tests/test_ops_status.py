@@ -228,3 +228,20 @@ def test_backup_log_without_any_success_fails(tmp_path, monkeypatch):
     log.write_text("[backup_db] insufficient secondary space\n")
     rows = {r["check"]: r for r in ops_status.operational_checks(tmp_path, secondary=tmp_path)}
     assert rows["DB_BACKUP"]["status"] == "FAIL" and rows["DB_BACKUP"]["detail"] == "missing or invalid status"
+
+
+def test_btc_report_row_tracks_last_confirmed_delivery(tmp_path):
+    import sqlite3
+    from datetime import datetime, timezone
+    from utils import ops_status
+    folder = tmp_path / "output/btc"
+    folder.mkdir(parents=True)
+    conn = sqlite3.connect(folder / "ledger.sqlite")
+    conn.execute("CREATE TABLE reports(issue_time TEXT PRIMARY KEY, created_at TEXT, sent INTEGER)")
+    conn.execute("INSERT INTO reports VALUES ('2026-12-19T16:00:00+00:00', '2026-12-19T16:00:41+00:00', 1)")
+    conn.commit()
+    conn.close()
+    rows = {r["check"]: r for r in ops_status.operational_checks(tmp_path, now=datetime(2026, 12, 19, 18, tzinfo=timezone.utc))}
+    assert rows["BTC_REPORT"]["status"] == "OK"
+    late = {r["check"]: r for r in ops_status.operational_checks(tmp_path, now=datetime(2026, 12, 19, 22, tzinfo=timezone.utc))}
+    assert late["BTC_REPORT"]["status"] == "FAIL"
