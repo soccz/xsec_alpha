@@ -28,7 +28,7 @@ def test_venue_tail_hides_stale_or_missing(tmp_path):
                                now="2026-12-20T01:00:00+00:00") == ""
 
 
-def test_rows_show_expected_profit_after_cost(monkeypatch, tmp_path):
+def test_rows_show_strength_without_stale_expectation(monkeypatch, tmp_path):
     monkeypatch.setattr(telegram, "VENUE_PERFORMANCE", tmp_path / "absent.json")
     recs = pd.DataFrame([
         {"market": "KRW-MMT", "side": "SHORT", "actionable": True, "sigma": 6.4, "expected_pct": -0.84,
@@ -36,7 +36,8 @@ def test_rows_show_expected_profit_after_cost(monkeypatch, tmp_path):
     ])
     text = telegram.format_actionable_signals(recs, "2026-12-19 11:00",
                                               realized_summary={"SHORT": {"d30": {"avg_net": 0.68, "n": 99}}})
-    assert "순기대 +0.54%" in text            # 0.84 gross short profit - 0.30 cost
+    assert "순기대" not in text and "-0.8" not in text and "+0.54" not in text   # no stale per-coin expectation
+    assert "6.4σ" in text
     assert "업비트 장부" in text and "모의 묶음" not in text
 
 

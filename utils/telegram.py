@@ -11,8 +11,6 @@ from utils.logger import logger
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 VENUE_PERFORMANCE = Path(__file__).resolve().parent.parent / "output" / "coin_venue_performance.json"
-SHORT_COST_PCT = 0.30  # 2 x (6 fee + 4 slippage) + 10 short extra bps, config.Costs
-LONG_COST_PCT = 0.20
 
 
 IC_HISTORY = Path(__file__).resolve().parent.parent / "output" / "ic_history.json"
@@ -361,15 +359,10 @@ def format_actionable_signals(recommendations_df, latest_ts, prices: dict | None
     def _row(row, side_key: str) -> str:
         market = str(row.get("market", ""))
         coin = market.replace("KRW-", "")
-        exp = row.get("expected_pct")
-        # expected_pct is the calibration bucket's mean move (gross). Show the trader's
-        # expected profit after round-trip cost instead of a gross price move.
-        if _nan(exp):
-            exp_s = "—"
-        else:
-            gross = -float(exp) if side_key == "SHORT" else float(exp)
-            cost = SHORT_COST_PCT if side_key == "SHORT" else LONG_COST_PCT
-            exp_s = f"순기대 {gross - cost:+.2f}%"
+        # No per-coin expected return: the only source is the September calibration bucket
+        # (Upbit prices, no funding/spread), which the realized Bitget results contradict
+        # (actionable rows last 30d -1.09%/window with funding). Strength (sigma) and tier only;
+        # the realized line below the rows carries the evidence.
         sigma = row.get("sigma")
         sigma_s = f"{float(sigma):.1f}σ" if not _nan(sigma) else "—"
         tag = _clean_str(row.get("tag")) or "·"
@@ -378,7 +371,7 @@ def format_actionable_signals(recommendations_df, latest_ts, prices: dict | None
         price_s = _fmt_krw(float(price)) if price and not _nan(price) else None
         arrow = "↓" if side_key == "SHORT" else "↑"
         return (
-            f"  {tag} <b>{coin}</b> {arrow} <code>{exp_s}</code> "
+            f"  {tag} <b>{coin}</b> {arrow} "
             f"<code>{sigma_s}</code>"
             + (f" @<code>{price_s}</code>" if price_s else "")
             + (f" {trust}" if trust else "")
@@ -503,7 +496,7 @@ def format_actionable_signals(recommendations_df, latest_ts, prices: dict | None
     if tail:
         lines.append(tail)
 
-    lines.append("<code>순기대 = 과거 σ구간 평균 − 비용 0.30% · ⭐ 적중≥60% · ⚠ ≤40%</code>")
+    lines.append("<code>σ = 신호 강도(수익 보장 아님) · 실제 성적은 위 비트겟 줄 · ⭐ 적중≥60% · ⚠ ≤40%</code>")
     return "\n".join(lines).rstrip()
 
 
