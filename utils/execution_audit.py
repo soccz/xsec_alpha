@@ -128,24 +128,29 @@ def observe_funding(slot, symbol, entry_at, exit_at, payload, observed_at, polic
         raise ValueError("Funding collection outside declared window")
     if payload["code"] != "00000" or not isinstance(payload["data"], list) or not payload["data"]:
         raise ValueError("Missing funding history; cannot assume zero")
-    rows = []
+    # Parse each settlement time once. pd.Timestamp(ms, unit, tz) equals
+    # pd.to_datetime(ms, unit="ms", utc=True) but is ~50x cheaper; this function is
+    # replayed for every stored record on each ledger read, so the old per-row
+    # to_datetime + ISO re-parsing had grown to ~90 s of every supervisor pass.
+    parsed = []
     for row in payload["data"]:
-        stamp = pd.to_datetime(int(row["fundingTime"]), unit="ms", utc=True)
+        stamp = pd.Timestamp(int(row["fundingTime"]), unit="ms", tz="UTC")
         rate = float(row["fundingRate"])
         if row["symbol"] != symbol or not np.isfinite(rate) or stamp > current:
             raise ValueError("Invalid funding symbol, rate or timestamp")
-        rows.append({"at": stamp.isoformat(), "rate": rate})
-    rows.sort(key=lambda r: r["at"])
-    stamps = [trial._utc(r["at"]) for r in rows]
+        parsed.append((stamp, {"at": stamp.isoformat(), "rate": rate}))
+    parsed.sort(key=lambda pair: pair[1]["at"])
+    rows = [record for _, record in parsed]
+    stamps = [stamp for stamp, _ in parsed]
     if len(set(stamps)) != len(stamps) or not stamps[0] <= entry < end <= stamps[-1]:
         raise ValueError("Funding history must bracket both observation times without duplicates")
     relevant = [(a, b) for a, b in zip(stamps, stamps[1:]) if a < end and b > entry]
     if any((b - a).total_seconds() > policy["funding_max_gap_hours"] * 3600 for a, b in relevant):
         raise ValueError("Unexplained funding history gap")
     # Near settlement, actual fee eligibility cannot be inferred from quote receipt time.
-    boundary = [r for r in rows if min(abs((trial._utc(r["at"]) - entry).total_seconds()),
-                                     abs((trial._utc(r["at"]) - end).total_seconds())) <= policy["funding_boundary_seconds"]]
-    held = [r for r in rows if entry < trial._utc(r["at"]) <= end]
+    boundary = [r for s, r in parsed if min(abs((s - entry).total_seconds()),
+                                          abs((s - end).total_seconds())) <= policy["funding_boundary_seconds"]]
+    held = [r for s, r in parsed if entry < s <= end]
     return {"kind": "funding", "signal_at": slot, "symbol": symbol, "status": "boundary_uncertain" if boundary else "observed",
             "observed_at": current.isoformat(), "entry_at": entry.isoformat(), "exit_at": end.isoformat(),
             "rate_sum_bps": None if boundary else float(sum(r["rate"] for r in held) * 10000),

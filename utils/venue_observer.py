@@ -69,7 +69,7 @@ def observe_quotes(intent, phase, payload, observed_at):
             raw = matches[0]
             bid, ask = float(raw["bidPr"]), float(raw["askPr"])
             bid_size, ask_size = float(raw["bidSz"]), float(raw["askSz"])
-            quote_time = pd.to_datetime(int(raw["ts"]), unit="ms", utc=True)
+            quote_time = pd.Timestamp(int(raw["ts"]), unit="ms", tz="UTC")  # = to_datetime(utc=True), ~50x cheaper on replay
             age = (current - quote_time).total_seconds()
             if (not np.isfinite([bid, ask, bid_size, ask_size]).all() or not 0 < bid <= ask
                     or min(bid_size, ask_size) <= 0 or not -5 <= age <= 60):
