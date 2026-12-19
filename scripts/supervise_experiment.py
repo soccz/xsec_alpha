@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import signal
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -11,8 +12,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from utils.experiment_supervisor import register_review, seal_completed, supervise
 
 
+class SupervisorTerminated(BaseException):
+    """Raised on SIGTERM (systemd timeout or stop).
+
+    supervise() isolates stages with ``except (Exception, SystemExit)``; deriving from
+    BaseException lets termination pass those handlers so the pass stops at once while
+    temporary restore directories and run locks still unwind.
+    """
+
+
+def _terminate(signum, frame):
+    raise SupervisorTerminated(f"terminated by signal {signum}")
+
+
 def main():
     os.umask(0o077)
+    signal.signal(signal.SIGTERM, _terminate)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--register", action="store_true")
     parser.add_argument("--no-publish", action="store_true")

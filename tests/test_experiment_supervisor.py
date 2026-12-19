@@ -381,3 +381,12 @@ def test_complete_simulated_trial_produces_audited_terminal_report(registered, t
         conn.execute("UPDATE outcomes SET payload=? WHERE slot=?", (json.dumps(outcome), slot))
     with pytest.raises(ValueError, match="basket return or cost"):
         monitor.backup_checkpoint(root, tmp_path / "secondary", require_separate=False)
+
+
+def test_sigterm_escapes_stage_isolation():
+    from scripts import supervise_experiment as entry
+    with pytest.raises(entry.SupervisorTerminated):
+        try:
+            entry._terminate(15, None)
+        except (Exception, SystemExit):
+            pytest.fail("stage isolation must not swallow termination")

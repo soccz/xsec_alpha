@@ -1,5 +1,6 @@
 from contextlib import closing
 import json
+import os
 import sqlite3
 
 import numpy as np
@@ -424,3 +425,65 @@ def test_corrupt_ledger_remains_fatal_not_an_isolated_input_failure(registered):
     with pytest.raises(ValueError, match="checksum"):
         audit.refresh_audit(registered, now="2026-09-30T11:20Z")
     assert json.loads((registered / "output/forecast_audit/summary.json").read_text())["status"] == "error"
+
+
+def _fake_copy(folder, name, mtime):
+    path = folder / f"{name}.sqlite"
+    path.write_bytes(b"x")
+    os.utime(path, (mtime, mtime))
+    return path
+
+
+def test_prune_keeps_recent_daily_and_protected_copies(tmp_path):
+    import hashlib
+    day = 86400
+    base = 1_790_000_000  # fixed UTC epoch
+    names = [hashlib.sha256(str(i).encode()).hexdigest() for i in range(40)]
+    # 4 copies per day for 10 days, newest last
+    for i, name in enumerate(names):
+        _fake_copy(tmp_path, name, base + (i // 4) * day + (i % 4) * 600)
+    protected = {names[1]}
+    (tmp_path / "not-a-checkpoint.sqlite").write_bytes(b"x")
+    removed = audit._prune_backups(tmp_path, protected, keep_recent=5)
+    left = {p.stem for p in tmp_path.glob("*.sqlite")}
+    assert names[1] in left                      # protected survives
+    assert set(names[-5:]) <= left               # newest kept
+    assert {names[i * 4 + 3] for i in range(10)} <= left  # newest copy of every day kept
+    assert "not-a-checkpoint" in left            # foreign files untouched
+    assert removed == 40 - len(left - {"not-a-checkpoint"})
+    assert names[0] not in left and names[2] not in left
+
+
+def test_stale_restore_dirs_removed_fresh_kept(tmp_path):
+    old, fresh = tmp_path / ".restore-old", tmp_path / ".restore-new"
+    for path in (old, fresh):
+        path.mkdir()
+        (path / "ledger.sqlite").write_bytes(b"x")
+    os.utime(old, (1_000, 1_000))
+    assert audit._remove_stale_restores(tmp_path, now=1_000 + audit.STALE_RESTORE_SECONDS + 1) == 1
+    assert not old.exists() and fresh.exists()
+
+
+def test_protected_checkpoints_read_from_acceptance_evidence(tmp_path):
+    assert audit._protected_checkpoints(tmp_path) == set()
+    folder = tmp_path / "output/operating_acceptance"
+    folder.mkdir(parents=True)
+    digest = "a" * 64
+    (folder / "closed.json").write_text(json.dumps({"body": {"backup_checkpoint": digest}}))
+    assert audit._protected_checkpoints(tmp_path) == {digest}
+    (folder / "closed.json").write_text("{broken")
+    assert audit._protected_checkpoints(tmp_path) is None
+
+
+def test_backup_prunes_but_keeps_latest(registered):
+    witness, _ = capture(registered)
+    report(registered, witness)
+    one = audit.backup_audit(registered)
+    folder = registered / "output/forecast_audit_backups"
+    stale = folder / ".restore-leftover"
+    stale.mkdir()
+    os.utime(stale, (1_000, 1_000))
+    two = audit.backup_audit(registered)
+    assert two["checkpoint"] == one["checkpoint"]
+    assert (folder / (one["checkpoint"] + ".sqlite")).exists()
+    assert not stale.exists()

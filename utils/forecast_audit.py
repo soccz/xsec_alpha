@@ -3,6 +3,7 @@ from contextlib import closing
 from importlib.metadata import version
 import json
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -612,6 +613,61 @@ def refresh_audit(root=ROOT, now=None, price_loader=None, quote_loader=None, exe
         raise
 
 
+BACKUP_KEEP_RECENT = 24          # newest verified copies kept unconditionally
+STALE_RESTORE_SECONDS = 3600     # a pass lasts < 10 min; older temp dirs are leftovers of killed passes
+_CHECKPOINT_NAME = re.compile(r"[0-9a-f]{64}")
+
+
+def _protected_checkpoints(root):
+    """Checkpoints other evidence names explicitly; None when that evidence cannot be read."""
+    closed = Path(root) / "output/operating_acceptance/closed.json"
+    if not closed.exists():
+        return set()
+    try:
+        text = closed.read_text()
+        json.loads(text)
+    except (OSError, ValueError):
+        return None
+    return set(re.findall(r'"backup_checkpoint":\s*"([0-9a-f]{64})"', text))
+
+
+def _remove_stale_restores(folder, now=None, max_age=STALE_RESTORE_SECONDS):
+    """Delete temporary restore dirs left behind by passes that were killed mid-backup."""
+    cutoff = (time.time() if now is None else now) - max_age
+    removed = 0
+    for path in folder.glob(".restore-*"):
+        try:
+            if path.is_dir() and path.stat().st_mtime < cutoff:
+                shutil.rmtree(path)
+                removed += 1
+        except OSError:
+            continue
+    return removed
+
+
+def _prune_backups(folder, protected, keep_recent=BACKUP_KEEP_RECENT):
+    """Keep the newest copies, the newest copy of every UTC day, and protected checkpoints.
+
+    The ledger is append-only, so a later copy contains every earlier row; older same-day
+    copies add no recoverable evidence and were growing the folder by a full copy per pass.
+    """
+    copies = sorted((path for path in folder.glob("*.sqlite") if _CHECKPOINT_NAME.fullmatch(path.stem)),
+                    key=lambda path: path.stat().st_mtime, reverse=True)
+    keep = set(protected) | {path.stem for path in copies[:keep_recent]}
+    days = set()
+    for path in copies:
+        day = pd.Timestamp(path.stat().st_mtime, unit="s", tz="UTC").date()
+        if day not in days:
+            days.add(day)
+            keep.add(path.stem)
+    removed = 0
+    for path in copies:
+        if path.stem not in keep:
+            path.unlink()
+            removed += 1
+    return removed
+
+
 def backup_audit(root=ROOT):
     root = Path(root)
     source = _folder(root) / "ledger.sqlite"
@@ -619,6 +675,7 @@ def backup_audit(root=ROOT):
         return None
     folder = root / "output/forecast_audit_backups"
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _remove_stale_restores(folder)
     if shutil.disk_usage(folder).free < 2 * source.stat().st_size + 5 * 1024**3:
         raise OSError("Forecast audit backup requires 5 GiB reserve")
     with tempfile.TemporaryDirectory(dir=folder, prefix=".restore-") as temporary:
@@ -649,6 +706,9 @@ def backup_audit(root=ROOT):
                     or any(conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] != len(rows)
                            for table, rows in tables.items() if rows)):
                 raise ValueError("Forecast audit restore verification failed")
+    protected = _protected_checkpoints(root)
+    if protected is not None:  # unreadable acceptance evidence: keep everything
+        _prune_backups(folder, protected | {digest})
     from utils.operating_acceptance import first_evidence
     return {"status": "verified", "checkpoint": digest, "restore_verified": True,
             "mode": "same_disk", "disk_failure_protected": False,
