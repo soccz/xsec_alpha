@@ -129,4 +129,22 @@ holdout dwell difference is > 0 with HAC t > 2.
 
 ## Amendments
 
-(none)
+Both amendments were made on 2026-12-20, **before the holdout was opened**. Only
+in-sample output had been seen.
+
+1. **Same windows for model selection.** §4 selection compares candidates on the
+   in-sample windows that *every* candidate covers.
+   - Why: R2 has no forecasts in early 2021. HAR needs fitting history, and FHS
+     then needs one year of standardized outcomes, which left R2 with 9,131
+     windows against 9,852.
+   - Effect: the choice is unchanged. R2 wins both horizons on common windows:
+     4h interval score 0.03433 vs 0.03455; 24h 0.08974 vs 0.09172.
+2. **No ACI in the pass tests.** §6 criteria are evaluated on the selected model
+   **without** ACI. ACI coverage is reported as a descriptive secondary
+   variant. Trades use the same no-ACI 24h quantiles.
+
+**In-sample context, seen before the holdout and descriptive only.** The §5 rule
+has no free parameter, so this cannot have tuned it.
+- Long: 1,778 trades, mean net −0.165%, NW t −3.7.
+- Short: 1,181 trades, mean net −0.201%, t −4.2.
+- Gross is about 0 on both sides; costs decide the sign.
