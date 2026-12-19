@@ -378,6 +378,16 @@ def test_history_filters_side_and_horizon_before_matching_and_exposes_overdue_mi
     state = audit.refresh_audit(registered, now="2026-10-02T18:01Z")
     assert state["first_cycle"]["legacy_status"] == "missing"
     assert state["counts"]["legacy_missing"] == 1
+    assert "legacy_comparison_missing" in state["operational_issues"]   # a recent gap still alarms
+
+
+def test_closed_bar_contract_history_is_compared(registered):
+    capture(registered)
+    row = history(registered, 0.25)
+    row["contract_version"] = "absolute_open_lag1_anchors_closedbar_v1"
+    (registered / "output/ic_history.json").write_text(json.dumps([row]))
+    state = audit.refresh_audit(registered, now="2026-09-30T19:10Z", price_loader=lambda *args: prices())
+    assert state["first_cycle"]["legacy_status"] == "available"
 
 
 def test_comparison_recovers_to_old_identical_evidence_without_rewriting_it(registered):

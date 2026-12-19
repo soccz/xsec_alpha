@@ -22,6 +22,10 @@ from utils.run_lock import run_lock
 ROOT = trial.ROOT
 TABLES = ("signals", "outcomes", "comparisons", "deliveries", "venue_intents", "quotes", "venue_outcomes", "ingestion_events", "execution_details")
 LEGACY_CONTRACT = "absolute_open_lag1_anchors_v1"
+# 2026-12-20 cutover: track_ic scores the last closed bar under its own contract name; both are
+# the same open[t+1h] -> open[t+7h] measurement of the live score and stay comparable.
+LEGACY_CONTRACTS = (LEGACY_CONTRACT, "absolute_open_lag1_anchors_closedbar_v1")
+RECENT_LEGACY_WINDOWS = 28  # 7 days of 6h signals
 
 
 def _folder(root):
@@ -233,7 +237,7 @@ def evaluate(witness, prices, now):
 def compare(witness, outcome, history, measurement, now):
     original = _frame(witness, "signal", witness["signal_at"], now)
     legacy_ic = history["ic"] if history else None
-    if history and (history.get("contract_version") != LEGACY_CONTRACT
+    if history and (history.get("contract_version") not in LEGACY_CONTRACTS
                     or history.get("side") != "short" or history.get("horizon_h") != 6
                     or trial._utc(history["timestamp"]) != trial._utc(witness["signal_at"])
                     or not np.isfinite(legacy_ic) or not -1 <= legacy_ic <= 1):
@@ -428,7 +432,9 @@ def _summary(policy, tables, now, pending, current_comparisons):
         issues.append("latest_outcome_invalid")
     if ingestion["active"]:
         issues.append("input_errors_active")
-    if counts["legacy_missing"]:
+    # Flag current gaps only: a resolved outage (12-11..12-15 supervisor timeouts) must not keep the
+    # health row failed forever and hide new problems. All-time counts stay in `counts`.
+    if any(r["legacy_status"] == "missing" for r in valid[-RECENT_LEGACY_WINDOWS:]):
         issues.append("legacy_comparison_missing")
     return {"status": "attention" if issues else "monitoring", "checked_at": current.isoformat(), "policy": policy,
             "counts": counts, "mean_saved_ic": float(np.mean([r["saved_ic"] for r in valid])) if valid else None,
@@ -443,7 +449,7 @@ def _history_rows(path):
         raise ValueError("Legacy history must be a list of rows")
     grouped = {}
     for row in rows:
-        if row.get("contract_version") == LEGACY_CONTRACT and row.get("side") == "short" and row.get("horizon_h") == 6:
+        if row.get("contract_version") in LEGACY_CONTRACTS and row.get("side") == "short" and row.get("horizon_h") == 6:
             slot = trial._utc(row["timestamp"]).isoformat()
             grouped.setdefault(slot, []).append(row)
     return grouped
