@@ -13,6 +13,10 @@ class Config:
     class Data:
         BETA_ROLLING_WINDOW = 168        # hours for rolling beta
         PREDICT_HORIZON = 6              # hours forward (6h rebalance)
+        # "asof": score the anchor bar as stored at run time (half-formed: run starts minutes after it opens).
+        # "last_closed": score the last fully closed bar (anchor-1h); same entry/return window.
+        # Rescore 2026-12-20: frozen model IC Aug-Dec 0.062 (asof) vs 0.074 (last_closed), same returns.
+        FEATURE_BAR = os.getenv("XSEC_FEATURE_BAR", "asof")
         ZSCORE_CLIP = 3.0
         MIN_ROWS_PER_COIN = 480          # warmup rows to drop per coin
         LIQUIDITY_TOP_N = 100            # active universe = top 100 by 24h traded value
