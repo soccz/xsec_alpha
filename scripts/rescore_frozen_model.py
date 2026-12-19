@@ -7,7 +7,9 @@ vs open[t+1h] -> open[t+7h]), but for every anchor in a range and without writin
 
   --align asof           features at the anchor bar t (as live always did)
   --align last_complete  features at bar t-1h, return open[t] -> open[t+6h]
-                         (decision at the anchor using only closed bars)
+                         (decision at the anchor using only closed bars; NO gap to entry)
+  --align last_complete_lag  features at bar t-1h, return open[t+1h] -> open[t+7h]
+                         (closed bars only and the live contract's one-bar gap)
 
 Point XSEC_DB_PATH at the DB to score (the live DB, a backup snapshot or a repaired copy).
 Output: JSON with the per-anchor IC series and summary.
@@ -48,13 +50,14 @@ def score(days, start, end, align, model_path):
     factors = crosssection_zscore(factors, cols=[c for c in factors.columns if c not in UNIFIED_CALENDAR_COLS])
     selected, _ = build_top_liquidity_universe_index(closes, volumes, top_n=config.Data.LIQUIDITY_TOP_N)
     factors = filter_long_frame_by_universe(factors, selected)
-    returns = compute_forward_returns(opens, horizon=config.Data.PREDICT_HORIZON, execution_lag=1)
+    lag = 2 if align == "last_complete_lag" else 1
+    returns = compute_forward_returns(opens, horizon=config.Data.PREDICT_HORIZON, execution_lag=lag)
     stamps = factors.index.get_level_values(0).unique()
     rows = []
     for anchor in stamps:
         if anchor.hour not in ANCHORS or not (start <= anchor <= end):
             continue
-        at = anchor - pd.Timedelta(hours=1) if align == "last_complete" else anchor
+        at = anchor - pd.Timedelta(hours=1) if align.startswith("last_complete") else anchor
         if at not in stamps or at not in returns.index:
             continue
         x = factors.loc[at].fillna(0.0)
@@ -84,7 +87,7 @@ def main():
     parser.add_argument("--start", default="2026-08-02")
     parser.add_argument("--end", default="2026-12-18 23:00")
     parser.add_argument("--days", type=int, default=165)
-    parser.add_argument("--align", choices=("asof", "last_complete"), default="asof")
+    parser.add_argument("--align", choices=("asof", "last_complete", "last_complete_lag"), default="asof")
     parser.add_argument("--label", required=True)
     parser.add_argument("--out-dir", type=Path, default=Path(__file__).resolve().parent.parent / "output/diagnostics")
     args = parser.parse_args()
