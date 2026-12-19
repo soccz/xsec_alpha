@@ -1,0 +1,10 @@
+[Unit]
+Description=xsec_alpha hourly venue performance (minute 47: clear of :00 alpha and :X1:30 supervisor)
+
+[Timer]
+OnCalendar=*-*-* *:47:00
+Persistent=true
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

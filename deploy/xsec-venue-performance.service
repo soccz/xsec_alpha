@@ -1,0 +1,14 @@
+[Unit]
+Description=xsec_alpha coin SHORT basket result at Bitget quotes (+funding, BTC hedge) for the report
+OnFailure=xsec-unit-failure-user@%n.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/mnt/20t/main/gan_t/xsec_alpha
+ExecStart=/home/soccz/.pyenv/versions/3.12.9/bin/python scripts/coin_venue_performance.py
+TimeoutStartSec=300
+Nice=15
+IOSchedulingClass=idle
+UMask=0077
+StandardOutput=append:/mnt/20t/main/gan_t/xsec_alpha/logs/venue-performance.log
+StandardError=append:/mnt/20t/main/gan_t/xsec_alpha/logs/venue-performance.log
