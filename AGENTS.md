@@ -3,7 +3,9 @@
 Codex, Claude 등 이 저장소를 수정하는 모든 에이전트에 적용한다. 상세 규칙은 `CLAUDE.md`, 결정 기록은 `/home/soccz/22tb/DECISIONS.md` §8에 있다.
 
 ## 1. 작업 트리가 곧 운영이다
-- systemd 서비스(alpha·measure·retrain·telegram-retry, user: experiment-supervisor·backup)는 이 디렉터리 코드를 그대로 실행한다. **파일을 저장하는 순간 배포된다.**
+- systemd 서비스(alpha·measure·retrain·telegram-retry, user: experiment-supervisor·backup·btc-report·venue-performance 등)는 이 디렉터리 코드를 그대로 실행한다. **파일을 저장하는 순간 배포된다.** 운영 경로 코드는 git worktree(`$TMPDIR` 아래)에서 고치고 테스트한 뒤, 실행 사이에 fast-forward로 반영한다.
+- 감독 유닛(2026-12-20): 제한 540초(drop-in `timeout.conf`). SIGTERM을 받으면 `SupervisorTerminated`를 던지고 임시 폴더·잠금을 정리한 뒤 끝난다. 장부를 읽을 때 저장된 관찰을 전부 다시 계산하므로, 그 경로에서는 행마다 `pd.to_datetime`을 호출하지 않는다.
+- `btc/` 패키지(BTC 4h 리포트)와 `scripts/coin_venue_performance.py`는 alpha·파일럿의 import 체인 밖에 있다. 그 둘을 거기에 import하지 않는다.
 - 운영 코드를 바꾸기 전에 다음을 확인한다:
   - import 스모크: `python -c 'import scripts.fetch_and_rank, scripts.supervise_experiment, utils.dashboard_publish, utils.forecast_audit, utils.rotation_pilot'`
   - 관련 pytest

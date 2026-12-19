@@ -231,6 +231,9 @@ t_stat  = mean_ic / (ic_series.std() / sqrt(N_periods))
 | 용도 | 파일 |
 |------|------|
 | 메인 실행 (systemd) | `scripts/fetch_and_rank.py` |
+| BTC 4h 범위 리포트 (user timer) | `scripts/btc_report.py` — `docs/btc_report.md` |
+| 비트겟 기준 코인 성적 (hourly) | `scripts/coin_venue_performance.py` → `output/coin_venue_performance.json` |
+| 가격 DB 사본 복구 / 모델 재채점 | `scripts/rebuild_price_db.py`, `scripts/rescore_frozen_model.py` |
 | **세션 킥오프 건강 스냅샷** | `scripts/health_snapshot.py` |
 | **원장-텔레그렘 일관성 검사** | `scripts/verify_telegram.py` |
 | **IC 게이트 현재 상태** | `python -m utils.ic_gate` |
