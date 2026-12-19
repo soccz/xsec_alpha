@@ -32,6 +32,46 @@ def latest_snapshot():
     return snaps[-1]
 
 
+def apply_repair(conn, backfill=BACKFILL, rel_tol=1e-9):
+    """Repair an open connection in place; returns the report dict (same SQL for copy and cutover)."""
+    report = {"backfill": str(backfill)}
+    conn.execute("ATTACH DATABASE ? AS bf", (f"file:{backfill}?mode=ro",))
+    report["upbit_compared"] = conn.execute(
+        "SELECT COUNT(*) FROM crypto_data c JOIN bf.candles b ON b.market=c.market AND b.ts_utc=c.timestamp").fetchone()[0]
+    # one pass: every stored bar whose values differ from the complete bar
+    conn.execute("""CREATE TEMP TABLE fixes AS
+        SELECT c.timestamp, c.market, c.volume AS live_volume,
+               b.open, b.high, b.low, b.close, b.volume
+        FROM crypto_data c JOIN bf.candles b ON b.market = c.market AND b.ts_utc = c.timestamp
+        WHERE abs(c.volume - b.volume) > ? * max(abs(b.volume), 1e-12)
+           OR c.open != b.open OR c.high != b.high OR c.low != b.low OR c.close != b.close""", (rel_tol,))
+    conn.execute("CREATE UNIQUE INDEX temp.fixes_key ON fixes(timestamp, market)")
+    report["upbit_replaced"] = conn.execute("SELECT COUNT(*) FROM fixes").fetchone()[0]
+    report["upbit_differing_by_hour_utc"] = {
+        int(h): n for h, n in conn.execute(
+            "SELECT CAST(substr(timestamp, 12, 2) AS INTEGER) AS h, COUNT(*) FROM fixes GROUP BY h ORDER BY h")}
+    report["upbit_live_volume_share_at_differing"] = conn.execute(
+        "SELECT AVG(live_volume / NULLIF(volume, 0)) FROM fixes").fetchone()[0]
+    conn.execute("""UPDATE crypto_data SET open=f.open, high=f.high, low=f.low, close=f.close, volume=f.volume
+        FROM fixes f WHERE f.timestamp = crypto_data.timestamp AND f.market = crypto_data.market""")
+    report["upbit_not_in_backfill"] = conn.execute("""SELECT COUNT(*) FROM crypto_data c
+        WHERE c.timestamp >= '2021-01-01' AND NOT EXISTS
+        (SELECT 1 FROM bf.candles b WHERE b.market=c.market AND b.ts_utc=c.timestamp)""").fetchone()[0]
+    conn.commit()
+    conn.execute("DROP TABLE temp.fixes")
+    conn.execute("DETACH DATABASE bf")
+    before = conn.execute("SELECT COUNT(*) FROM binance_data").fetchone()[0]
+    conn.execute("""DELETE FROM binance_data WHERE rowid NOT IN
+        (SELECT MAX(rowid) FROM binance_data GROUP BY timestamp, market)""")
+    conn.execute("DROP INDEX IF EXISTS idx_binance_ts_mkt")
+    conn.execute("CREATE UNIQUE INDEX idx_binance_ts_mkt ON binance_data(timestamp, market)")
+    conn.commit()
+    report["binance_rows_before"] = before
+    report["binance_duplicates_removed"] = before - conn.execute("SELECT COUNT(*) FROM binance_data").fetchone()[0]
+    report["integrity"] = conn.execute("PRAGMA integrity_check").fetchone()[0]
+    return report
+
+
 def repair(source, out, backfill=BACKFILL, rel_tol=1e-9):
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -39,41 +79,8 @@ def repair(source, out, backfill=BACKFILL, rel_tol=1e-9):
         raise SystemExit(f"{out} exists; refusing to overwrite a previous repair")
     started = time.time()
     shutil.copy2(source, out)
-    report = {"source": str(source), "out": str(out), "backfill": str(backfill)}
     with closing(sqlite3.connect(out)) as conn:
-        conn.execute("ATTACH DATABASE ? AS bf", (f"file:{backfill}?mode=ro",))
-        report["upbit_compared"] = conn.execute(
-            "SELECT COUNT(*) FROM crypto_data c JOIN bf.candles b ON b.market=c.market AND b.ts_utc=c.timestamp").fetchone()[0]
-        # one pass: every stored bar whose values differ from the complete bar
-        conn.execute("""CREATE TEMP TABLE fixes AS
-            SELECT c.timestamp, c.market, c.volume AS live_volume,
-                   b.open, b.high, b.low, b.close, b.volume
-            FROM crypto_data c JOIN bf.candles b ON b.market = c.market AND b.ts_utc = c.timestamp
-            WHERE abs(c.volume - b.volume) > ? * max(abs(b.volume), 1e-12)
-               OR c.open != b.open OR c.high != b.high OR c.low != b.low OR c.close != b.close""", (rel_tol,))
-        conn.execute("CREATE UNIQUE INDEX temp.fixes_key ON fixes(timestamp, market)")
-        report["upbit_replaced"] = conn.execute("SELECT COUNT(*) FROM fixes").fetchone()[0]
-        report["upbit_differing_by_hour_utc"] = {
-            int(h): n for h, n in conn.execute(
-                "SELECT CAST(substr(timestamp, 12, 2) AS INTEGER) AS h, COUNT(*) FROM fixes GROUP BY h ORDER BY h")}
-        report["upbit_live_volume_share_at_differing"] = conn.execute(
-            "SELECT AVG(live_volume / NULLIF(volume, 0)) FROM fixes").fetchone()[0]
-        conn.execute("""UPDATE crypto_data SET open=f.open, high=f.high, low=f.low, close=f.close, volume=f.volume
-            FROM fixes f WHERE f.timestamp = crypto_data.timestamp AND f.market = crypto_data.market""")
-        report["upbit_not_in_backfill"] = conn.execute("""SELECT COUNT(*) FROM crypto_data c
-            WHERE c.timestamp >= '2021-01-01' AND NOT EXISTS
-            (SELECT 1 FROM bf.candles b WHERE b.market=c.market AND b.ts_utc=c.timestamp)""").fetchone()[0]
-        conn.commit()
-        conn.execute("DETACH DATABASE bf")
-        before = conn.execute("SELECT COUNT(*) FROM binance_data").fetchone()[0]
-        conn.execute("""DELETE FROM binance_data WHERE rowid NOT IN
-            (SELECT MAX(rowid) FROM binance_data GROUP BY timestamp, market)""")
-        conn.execute("DROP INDEX IF EXISTS idx_binance_ts_mkt")
-        conn.execute("CREATE UNIQUE INDEX idx_binance_ts_mkt ON binance_data(timestamp, market)")
-        conn.commit()
-        report["binance_rows_before"] = before
-        report["binance_duplicates_removed"] = before - conn.execute("SELECT COUNT(*) FROM binance_data").fetchone()[0]
-        report["integrity"] = conn.execute("PRAGMA integrity_check").fetchone()[0]
+        report = {"source": str(source), "out": str(out), **apply_repair(conn, backfill, rel_tol)}
     report["seconds"] = round(time.time() - started, 1)
     out.with_suffix(".repair.json").write_text(json.dumps(report, indent=2))
     return report
