@@ -35,7 +35,9 @@ def test_analysis_failure_uses_dated_previous_coins_without_old_estimates(tmp_pa
     assert report["ideas"][0]["reference_only"]
     assert report["ideas"][0]["asof"] == "2026-09-01T05:00Z"
     message = operator_report.format_report(report)
-    assert "NEAR" in message and "2026-09-01" in message and "-12" not in message
+    assert "NEAR" in message and "2026-09-01" in message
+    # the stale -12% estimate must not leak (generated dates such as 2026-12-.. also contain "-12")
+    assert "12%" not in message and "-12.0" not in message and "12.00" not in message
 
 
 def test_missing_all_history_names_market_references_honestly(tmp_path):

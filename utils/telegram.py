@@ -1,5 +1,7 @@
 """Telegram notification for xsec_alpha recommendations."""
+import json
 import os
+from pathlib import Path
 import time
 from html import escape
 import pandas as pd
@@ -8,6 +10,31 @@ from utils.logger import logger
 
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
+VENUE_PERFORMANCE = Path(__file__).resolve().parent.parent / "output" / "coin_venue_performance.json"
+SHORT_COST_PCT = 0.30  # 2 x (6 fee + 4 slippage) + 10 short extra bps, config.Costs
+LONG_COST_PCT = 0.20
+
+
+def venue_tail(path=None, now=None, max_age_hours=36) -> str:
+    """30-day SHORT basket result at Bitget quotes (where the user trades); "" if missing/stale.
+
+    Written hourly by scripts/coin_venue_performance.py from the forecast-audit ledger.
+    """
+    try:
+        doc = json.loads(Path(path or VENUE_PERFORMANCE).read_text())
+        now = pd.Timestamp.utcnow() if now is None else pd.Timestamp(now)
+        if now - pd.Timestamp(doc["generated_at"]) > pd.Timedelta(hours=max_age_hours):
+            return ""
+        short = doc["last_30d"]["short_net"]
+        if not short.get("n"):
+            return ""
+        text = f"비트겟 30일 {short['mean_pct']:+.2f}%/회 (t {short['nw_t']:+.1f}, {short['n']}회, 비용후)"
+        funded = doc["last_30d"].get("short_funded") or {}
+        if funded.get("n"):
+            text += f" · 펀딩포함 {funded['mean_pct']:+.2f}%"
+        return text
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
 
 
 def send_message(text: str, parse_mode: str = "HTML") -> bool:
@@ -285,6 +312,13 @@ def format_actionable_signals(recommendations_df, latest_ts, prices: dict | None
                 bits.append(f"{label} {sign}{net:.2f}% ({n}회)")
         return "  ·  ".join(bits) if bits else ""
 
+    def _performance_line() -> str:
+        venue = venue_tail()
+        if venue:
+            return f"<code>📊 {venue}</code>"
+        tail = _realized_tail()
+        return f"<code>📊 30d 업비트 장부 net  {tail}</code>" if tail else ""
+
     def _clean_str(v) -> str:
         # NaN slips through `or ""` because float('nan') is truthy. Guard explicitly.
         if _nan(v):
@@ -296,7 +330,14 @@ def format_actionable_signals(recommendations_df, latest_ts, prices: dict | None
         market = str(row.get("market", ""))
         coin = market.replace("KRW-", "")
         exp = row.get("expected_pct")
-        exp_s = f"{float(exp):+.1f}%" if not _nan(exp) else "—"
+        # expected_pct is the calibration bucket's mean move (gross). Show the trader's
+        # expected profit after round-trip cost instead of a gross price move.
+        if _nan(exp):
+            exp_s = "—"
+        else:
+            gross = -float(exp) if side_key == "SHORT" else float(exp)
+            cost = SHORT_COST_PCT if side_key == "SHORT" else LONG_COST_PCT
+            exp_s = f"순기대 {gross - cost:+.2f}%"
         sigma = row.get("sigma")
         sigma_s = f"{float(sigma):.1f}σ" if not _nan(sigma) else "—"
         tag = _clean_str(row.get("tag")) or "·"
@@ -321,10 +362,10 @@ def format_actionable_signals(recommendations_df, latest_ts, prices: dict | None
         if raw_df is not None and len(raw_df):
             total = len(raw_df)
             lines.append(f"<code>후보 {total}개 · 모두 σ &lt; 1.0</code>")
-        tail = _realized_tail()
+        tail = _performance_line()
         if tail:
             lines.append("")
-            lines.append(f"<code>📊 30d 모의 묶음 net  {tail}</code>")
+            lines.append(tail)
         lines.append("<code>세부는 대시보드/ledger</code>")
         return "\n".join(lines).rstrip()
 
@@ -426,11 +467,11 @@ def format_actionable_signals(recommendations_df, latest_ts, prices: dict | None
 
     # Realized 30d net summary line for context (manual trader needs to know
     # how the signal has actually paid off recently).
-    tail = _realized_tail()
+    tail = _performance_line()
     if tail:
-        lines.append(f"<code>📊 30d 모의 묶음 net  {tail}</code>")
+        lines.append(tail)
 
-    lines.append("<code>⭐ 신뢰 (적중≥60%) · ⚠ 역신호 (≤40%) · 세부는 대시보드</code>")
+    lines.append("<code>순기대 = 과거 σ구간 평균 − 비용 0.30% · ⭐ 적중≥60% · ⚠ ≤40%</code>")
     return "\n".join(lines).rstrip()
 
 
