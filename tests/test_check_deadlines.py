@@ -90,7 +90,8 @@ def test_dry_run_sends_and_writes_nothing(tmp_path, capsys):
 def test_repository_registry_is_valid_and_currently_pending():
     status = cd.run(now=NOW, dry_run=True)
     ids = {row["id"]: row["status"] for row in status["deadlines"]}
-    assert set(ids) == {"model_zoo_prereg_v1", "rotation_pilot_terminal", "model_zoo_v1_deadman"}
+    assert set(ids) == {"model_zoo_prereg_v1", "rotation_pilot_terminal", "model_zoo_v1_deadman",
+                        "btc_range_v1_holdout", "btc_range_v1_live_review"}
     assert all(s in ("pending", "done") for s in ids.values())
 
 
