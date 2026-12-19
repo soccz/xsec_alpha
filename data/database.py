@@ -67,6 +67,26 @@ def save_data(df: pd.DataFrame, table_name: str):
         conn.close()
 
 
+def upsert_candles(df: pd.DataFrame, table_name: str = "crypto_data") -> int:
+    """Insert-or-replace OHLCV rows keyed by (timestamp, market).
+
+    save_data() appends and fails the whole batch on a duplicate key, so a bar stored
+    half-formed could never be repaired. This writer lets the collector re-fetch the
+    newest stored bars and overwrite them with their completed values.
+    """
+    if df.empty:
+        return 0
+    cols = ["timestamp", "market", "open", "high", "low", "close", "volume"]
+    rows = list(df[cols].itertuples(index=False, name=None))
+    conn = get_db_connection()
+    try:
+        conn.executemany(f"INSERT OR REPLACE INTO {table_name} ({', '.join(cols)}) VALUES (?,?,?,?,?,?,?)", rows)
+        conn.commit()
+        return len(rows)
+    finally:
+        conn.close()
+
+
 def load_data(query: str, params=None) -> pd.DataFrame:
     conn = get_db_connection()
     try:
