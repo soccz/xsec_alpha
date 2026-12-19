@@ -38,3 +38,15 @@ def test_rows_show_expected_profit_after_cost(monkeypatch, tmp_path):
                                               realized_summary={"SHORT": {"d30": {"avg_net": 0.68, "n": 99}}})
     assert "순기대 +0.54%" in text            # 0.84 gross short profit - 0.30 cost
     assert "업비트 장부" in text and "모의 묶음" not in text
+
+
+def test_ic_tail_flags_decay_below_holdout_floor(tmp_path):
+    hist = [{"timestamp": f"2026-12-{d:02d}T05:00:00+00:00", "ic": ic, "side": "short",
+             "contract_version": "v1"} for d, ic in ((1, 0.02), (10, 0.05), (18, 0.06))]
+    hist.insert(0, {"timestamp": "2026-10-01T05:00:00+00:00", "ic": 0.5, "side": "short", "contract_version": "v1"})
+    hist.append({"timestamp": "2026-12-18T05:00:00+00:00", "ic": 0.9, "side": "long", "contract_version": "v1"})
+    (tmp_path / "h.json").write_text(json.dumps(hist))
+    (tmp_path / "o.json").write_text(json.dumps({"short_h6": {"ic": 0.0907}}))
+    text = telegram.ic_tail(tmp_path / "h.json", tmp_path / "o.json")
+    assert text.startswith("⚠ IC 30일 0.043") and "기준 0.061" in text and "3회" in text
+    assert telegram.ic_tail(tmp_path / "missing.json", tmp_path / "o.json") == ""

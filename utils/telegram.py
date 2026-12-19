@@ -15,6 +15,33 @@ SHORT_COST_PCT = 0.30  # 2 x (6 fee + 4 slippage) + 10 short extra bps, config.C
 LONG_COST_PCT = 0.20
 
 
+IC_HISTORY = Path(__file__).resolve().parent.parent / "output" / "ic_history.json"
+HOLDOUT_REPORT = Path(__file__).resolve().parent.parent / "output" / "holdout_report.json"
+IC_LIVE_MARGIN = 0.03  # CLAUDE.md section 7 phase-3 gate: IC_live >= IC_holdout - 0.03
+
+
+def ic_tail(history=None, holdout=None) -> str:
+    """30-day mean SHORT IC of the current measurement contract vs the holdout-based floor.
+
+    Informational: the automatic gate still acts on the last three reads only; this line
+    surfaces slow decay that the last-3 gate cannot see. "" when inputs are unavailable.
+    """
+    try:
+        rows = [r for r in json.loads(Path(history or IC_HISTORY).read_text()) if r.get("side") == "short"]
+        contract = rows[-1].get("contract_version")
+        rows = [r for r in rows if r.get("contract_version") == contract and r.get("ic") is not None]
+        last = pd.Timestamp(rows[-1]["timestamp"])
+        recent = [float(r["ic"]) for r in rows if pd.Timestamp(r["timestamp"]) > last - pd.Timedelta(days=30)]
+        base = float(json.loads(Path(holdout or HOLDOUT_REPORT).read_text())["short_h6"]["ic"])
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return ""
+    if not recent:
+        return ""
+    mean, floor = sum(recent) / len(recent), base - IC_LIVE_MARGIN
+    mark = "⚠" if mean < floor else "✓"
+    return f"{mark} IC 30일 {mean:.3f} (기준 {floor:.3f} = 홀드아웃 {base:.3f}−{IC_LIVE_MARGIN}, {len(recent)}회)"
+
+
 def venue_tail(path=None, now=None, max_age_hours=36) -> str:
     """30-day SHORT basket result at Bitget quotes (where the user trades); "" if missing/stale.
 
@@ -315,9 +342,14 @@ def format_actionable_signals(recommendations_df, latest_ts, prices: dict | None
     def _performance_line() -> str:
         venue = venue_tail()
         if venue:
-            return f"<code>📊 {venue}</code>"
-        tail = _realized_tail()
-        return f"<code>📊 30d 업비트 장부 net  {tail}</code>" if tail else ""
+            line = f"<code>📊 {venue}</code>"
+        else:
+            tail = _realized_tail()
+            line = f"<code>📊 30d 업비트 장부 net  {tail}</code>" if tail else ""
+        ic_line = ic_tail()
+        if ic_line:
+            line = (line + "\n" if line else "") + f"<code>{ic_line}</code>"
+        return line
 
     def _clean_str(v) -> str:
         # NaN slips through `or ""` because float('nan') is truthy. Guard explicitly.
