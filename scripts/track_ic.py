@@ -46,7 +46,9 @@ from utils.run_lock import stable_data_read_lock
 OUTPUT_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "output")
 SHORT_IC_HISTORY_PATH = os.path.join(OUTPUT_DIR, "ic_history.json")
 LONG_IC_HISTORY_PATH = os.path.join(OUTPUT_DIR, "ic_history_long.json")
-IC_CONTRACT_VERSION = "absolute_open_lag1_anchors_v1"
+IC_CONTRACT_VERSION = ("absolute_open_lag1_anchors_closedbar_v1"
+                       if getattr(config.Data, "FEATURE_BAR", "asof") == "last_closed"
+                       else "absolute_open_lag1_anchors_v1")
 _DATA_ACCESS_LOCK_WAIT_SEC = 480.0
 
 
@@ -195,8 +197,11 @@ def _track_side(side: str, days: int) -> None:
         return
     logger.info("[%s] Most recent complete period: %s", side, last_valid_ts)
 
+    feature_ts = last_valid_ts
+    if getattr(config.Data, "FEATURE_BAR", "asof") == "last_closed":
+        feature_ts = last_valid_ts - pd.Timedelta(hours=1)  # score the closed bar, measure the same returns
     try:
-        ts_factors = factor_df.loc[last_valid_ts]
+        ts_factors = factor_df.loc[feature_ts]
     except KeyError:
         logger.error("[%s] No factor snapshot at %s", side, last_valid_ts)
         return

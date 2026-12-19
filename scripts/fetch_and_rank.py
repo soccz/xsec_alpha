@@ -591,6 +591,17 @@ def _update_long_shadow_ledger(now=None, price_fetcher=None) -> None:
     logger.info("LONG shadow ledger updated: +%s -> %s", len(matured), ledger_path)
 
 
+def feature_timestamp(factor_df: "pd.DataFrame", signal_ts):
+    """Bar whose factors are scored for the signal at `signal_ts` (config.Data.FEATURE_BAR)."""
+    if getattr(config.Data, "FEATURE_BAR", "asof") != "last_closed":
+        return signal_ts
+    closed = pd.Timestamp(signal_ts) - pd.Timedelta(hours=1)
+    if closed in factor_df.index.get_level_values("timestamp"):
+        return closed
+    logger.warning("FEATURE_BAR=last_closed but %s has no factor row; scoring %s", closed, signal_ts)
+    return signal_ts
+
+
 def _update_realized_ledger(closes: "pd.DataFrame", latest_ts) -> None:
     out_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "output")
     ledger_path = os.path.join(out_dir, "recommendation_ledger.csv")
@@ -829,7 +840,7 @@ def _run(args):
     long_rebalance_due = _is_rebalance_slot(latest_ts, long_horizon_h, long_anchor_hour)
     next_short_rebalance_ts = _next_rebalance_ts(latest_ts, short_horizon_h)
     next_long_rebalance_ts = _next_rebalance_ts(latest_ts, long_horizon_h, long_anchor_hour)
-    latest_factors_raw = factor_df.xs(latest_ts, level="timestamp")
+    latest_factors_raw = factor_df.xs(feature_timestamp(factor_df, latest_ts), level="timestamp")
 
     # Run pre-flight gates BEFORE imputation so NaN rates are honest
     from utils.preflight import run_preflight
