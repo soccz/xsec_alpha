@@ -140,3 +140,48 @@ def test_report_failure_never_changes_production(release_files, monkeypatch):
         retrain_pipeline._stage_and_publish(candidates, "bad-report")
     for i, target in enumerate(staged):
         assert target.read_text() == f"old-{i}"
+
+
+def test_unchanged_model_keeps_production_calibration_and_report(release_files, monkeypatch):
+    root, staged = release_files
+    candidates = configure_stage(root, staged, monkeypatch)   # only the 6h model is replaced
+    (root / "output").mkdir(exist_ok=True)
+    bucket = {"sigma_low": 2, "sigma_high": None, "n": 50, "hit_rate": 0.6,
+              "mean_signed_return_pct": 1.0, "std_return_pct": 3.0}
+    (root / "output" / "calibration_sigma.json").write_text(json.dumps(
+        {"generated_at": "2026-09-27T00:00Z", "short_6h": [bucket], "long_12h": [bucket]}))
+    (root / "output" / "holdout_report.json").write_text(json.dumps(
+        {"_provenance": {}, "long_h12": {"ic": 0.13, "n_periods": 23, "horizon_h": 12}}))
+
+    def no_long_samples(**kwargs):
+        doc = calibration_for_stage()
+        doc["long_12h"] = []
+        return doc
+
+    monkeypatch.setattr(rebuild_calibration, "build_calibration_document", no_long_samples)
+    monkeypatch.setattr(retrain_pipeline, "measure_holdout_stats",
+                        lambda path, horizon: {"ic": 0.11, "tstat": 3.0, "n_periods": 46} if horizon == 6
+                        else {"ic": float("nan"), "n_periods": 0})
+    retrain_pipeline._stage_and_publish(candidates, "carry-forward")
+    assert (root / "models" / "xsec_6h.pkl").read_text() == "new-0"
+    calibration = json.loads((root / "output" / "calibration_sigma.json").read_text())
+    assert calibration["long_12h"] == [bucket]
+    assert calibration["_provenance"]["carried_forward"]["long_12h"] == "2026-09-27T00:00Z"
+    report = json.loads((root / "output" / "holdout_report.json").read_text())
+    assert report["long_h12"]["ic"] == 0.13 and report["short_h6"]["ic"] == 0.11
+
+
+def test_replaced_model_still_needs_its_own_calibration(release_files, monkeypatch):
+    root, staged = release_files
+    candidates = configure_stage(root, staged, monkeypatch)
+
+    def no_short_samples(**kwargs):
+        doc = calibration_for_stage()
+        doc["short_6h"] = []
+        return doc
+
+    monkeypatch.setattr(rebuild_calibration, "build_calibration_document", no_short_samples)
+    with pytest.raises(ValueError, match="no samples: short_6h"):
+        retrain_pipeline._stage_and_publish(candidates, "no-short")
+    for i, target in enumerate(staged):
+        assert target.read_text() == f"old-{i}"

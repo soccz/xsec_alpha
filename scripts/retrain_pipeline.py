@@ -509,16 +509,38 @@ def _stage_and_publish(candidates: dict[int, Path], stamp: str) -> None:
                 model_paths[horizon] = target
 
         calibration = build_calibration_document(model_paths=model_paths)
-        for key in ("short_6h", "long_12h"):
-            if not calibration.get(key):
-                raise ValueError(f"Staged calibration has no samples: {key}")
+        try:
+            production_calibration = json.loads((ROOT / "output" / "calibration_sigma.json").read_text())
+        except (OSError, ValueError):
+            production_calibration = {}
+        for key, horizon in (("short_6h", 6), ("long_12h", 12)):
+            if calibration.get(key):
+                continue
+            if horizon not in candidates and production_calibration.get(key):
+                # The model behind this key is not being replaced, so its production calibration
+                # still describes it (2026-12-20: long_12h had no strict-bull samples after the
+                # BTC drawdown and blocked a 6h-only release).
+                calibration[key] = production_calibration[key]
+                calibration.setdefault("_provenance", {}).setdefault("carried_forward", {})[key] = \
+                    production_calibration.get("generated_at")
+                continue
+            raise ValueError(f"Staged calibration has no samples: {key}")
         calibration_path = stage / "calibration_sigma.json"
         write_calibration(calibration, calibration_path)
 
         stats = {h: measure_holdout_stats(path, h) for h, path in model_paths.items()}
-        if any(not np.isfinite(s["ic"]) or not s.get("n_periods") for s in stats.values()):
+        for horizon in sorted(stats):
+            s = stats[horizon]
+            if np.isfinite(s.get("ic", float("nan"))) and s.get("n_periods"):
+                continue
+            if horizon not in candidates:
+                del stats[horizon]  # unchanged model keeps its published holdout entry
+                continue
             raise ValueError("Staged report has no finite IC evidence")
         report_path = stage / "holdout_report.json"
+        production_report = ROOT / "output" / "holdout_report.json"
+        if production_report.exists():
+            shutil.copy2(production_report, report_path)  # prior entries for models not replaced
         _write_holdout_report(stats, stamp, report_path, calibration)
         staged = {MODELS_DIR / path.name: path for path in model_paths.values()}
         staged[ROOT / "output" / calibration_path.name] = calibration_path

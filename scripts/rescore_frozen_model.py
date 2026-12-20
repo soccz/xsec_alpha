@@ -89,9 +89,10 @@ def main():
     parser.add_argument("--days", type=int, default=165)
     parser.add_argument("--align", choices=("asof", "last_complete", "last_complete_lag"), default="asof")
     parser.add_argument("--label", required=True)
+    parser.add_argument("--model", type=Path, default=None, help="model pickle to score (default: live 6h model)")
     parser.add_argument("--out-dir", type=Path, default=Path(__file__).resolve().parent.parent / "output/diagnostics")
     args = parser.parse_args()
-    model_path = Path(__file__).resolve().parent.parent / config.Model.MODEL_PATH
+    model_path = args.model or Path(__file__).resolve().parent.parent / config.Model.MODEL_PATH
     start, end = pd.Timestamp(args.start, tz="UTC"), pd.Timestamp(args.end, tz="UTC")
     rows = score(args.days, start, end, args.align, str(model_path))
     result = {"label": args.label, "db": os.environ.get("XSEC_DB_PATH", config.General.DB_PATH),
