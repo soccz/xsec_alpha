@@ -177,7 +177,11 @@ def run(now=None, notify=False):
                 send(f"<b>코인 SHORT v2 중간판정 n={n}</b>\n평균 {look['mean_pct']:+.2f}%/회 · t {look['nw_t']:+.2f}\n"
                      f"판정 {look['verdict']} (docs/prereg/coin_short_v2.md)")
     if LAST_SIGNAL is not None and now >= LAST_SIGNAL and not VERDICT.exists():
-        done_windows = signal >= LAST_SIGNAL  # every window before the split has been attempted
+        # every window before the split must be final (valid or excluded), not merely attempted:
+        # a window waiting for funding data would otherwise be left out of the recorded n
+        expected = pd.date_range(FIRST_SIGNAL, LAST_SIGNAL, freq="6h", inclusive="left")
+        done_windows = signal >= LAST_SIGNAL and all(
+            state["windows"].get(t.isoformat(), {}).get("status") in ("valid", "excluded") for t in expected)
         if done_windows:
             VERDICT.write_text(json.dumps({"verdict": "SUPERSEDED", "n": len(valid), "superseded_from": LAST_SIGNAL.isoformat(),
                                            "reason": "model/feature change at the 2026-12-20 cutover (prereg v2 section 4)",

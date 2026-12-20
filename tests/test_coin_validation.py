@@ -81,3 +81,18 @@ def test_v2_is_superseded_at_the_cutover_and_v3_starts_there(tmp_path, monkeypat
     cv.use_version("v3")
     cv.run(now=now)
     assert seen[0] == pd.Timestamp("2026-12-20T05:00Z") and not (tmp_path / "docs/prereg/coin_short_v3_verdict.json").exists()
+
+
+def test_superseded_verdict_waits_for_pending_windows(tmp_path, monkeypatch):
+    monkeypatch.setattr(cv, "ROOT", tmp_path)
+    (tmp_path / "docs/prereg").mkdir(parents=True)
+    (tmp_path / "output").mkdir()
+    monkeypatch.setattr(cv, "CACHE", tmp_path / "cache.json")
+    cv.use_version("v2")
+    monkeypatch.setattr(cv, "window", lambda s, c, n: None)          # funding not yet available
+    cv.run(now=pd.Timestamp("2026-12-20T06:00Z"))
+    assert not (tmp_path / "docs/prereg/coin_short_v2_verdict.json").exists()
+    monkeypatch.setattr(cv, "window", lambda s, c, n: {"status": "valid", "x": 0.0178})
+    cv.run(now=pd.Timestamp("2026-12-20T09:00Z"))
+    verdict = json.loads((tmp_path / "docs/prereg/coin_short_v2_verdict.json").read_text())
+    assert verdict["verdict"] == "SUPERSEDED" and verdict["n"] == 1
