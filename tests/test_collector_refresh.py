@@ -5,8 +5,10 @@ from data import collector, database
 
 
 def _candle(ts, close, volume):
-    return {"candle_date_time_utc": ts, "opening_price": close, "high_price": close + 1, "low_price": close - 1,
-            "trade_price": close, "candle_acc_trade_volume": volume}
+    # shape of a real Upbit /v1/candles/minutes/60 row, including its own epoch-ms "timestamp"
+    return {"market": "KRW-BTC", "candle_date_time_utc": ts, "candle_date_time_kst": ts, "opening_price": close,
+            "high_price": close + 1, "low_price": close - 1, "trade_price": close, "timestamp": 1797746251391,
+            "candle_acc_trade_price": close * volume, "candle_acc_trade_volume": volume, "unit": 60}
 
 
 def test_collection_overwrites_a_half_formed_newest_bar(tmp_path, monkeypatch):

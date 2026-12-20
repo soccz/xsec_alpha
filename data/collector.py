@@ -54,6 +54,10 @@ def _get_last_timestamp(market: str):
 
 def _save_candles(data: list, market: str):
     df = pd.DataFrame(data)
+    # Upbit also returns its own epoch-ms "timestamp" field; drop it before candle_date_time_utc
+    # is renamed to "timestamp", or the frame carries two "timestamp" columns (2026-12-20 14:00
+    # update failure: "7 bindings, 8 supplied").
+    df = df.drop(columns=["timestamp"], errors="ignore")
     df.rename(columns={
         "candle_date_time_utc": "timestamp",
         "opening_price": "open",
