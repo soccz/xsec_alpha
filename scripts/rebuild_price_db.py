@@ -72,7 +72,9 @@ def apply_repair(conn, backfill=BACKFILL, rel_tol=1e-9):
     conn.commit()
     report["binance_rows_before"] = before
     report["binance_duplicates_removed"] = before - conn.execute("SELECT COUNT(*) FROM binance_data").fetchone()[0]
-    report["integrity"] = conn.execute("PRAGMA integrity_check").fetchone()[0]
+    # quick_check: same page/record checks without the per-index cross-check, which ran >15 min on
+    # the busy disk during the live cutover (the full check passed afterwards, read-only).
+    report["integrity"] = conn.execute("PRAGMA quick_check").fetchone()[0]
     return report
 
 

@@ -23,11 +23,17 @@ from scripts.rebuild_price_db import BACKFILL, BACKUPS, apply_repair  # noqa: E4
 from utils.run_lock import data_access_lock, run_lock  # noqa: E402
 
 ANCHORS_UTC = (5, 11, 17, 23)
+# Other jobs that take the data locks. 2026-12-20: the 00:00 UTC measure run waited 480 s on this
+# script's data_access lock and failed (exit 75); keep clear of it too.
+BUSY_UTC_MINUTES = ((0, 0, 20),)  # (hour, from minute, to minute): xsec-measure at 00:00 UTC
 
 
 def near_anchor(now, minutes=30):
     """True when `now` (UTC) is within `minutes` of any signal anchor, across midnight too."""
     current = now.hour * 60 + now.minute
+    if any(now.hour == h and lo - 15 <= now.minute <= hi for h, lo, hi in BUSY_UTC_MINUTES) or \
+            any(now.hour == (h - 1) % 24 and now.minute >= 45 for h, lo, _ in BUSY_UTC_MINUTES if lo < 15):
+        return True
     return any(min(abs(current - h * 60), 1440 - abs(current - h * 60)) <= minutes for h in ANCHORS_UTC)
 
 
