@@ -1,0 +1,7 @@
+{
+  "verdict": "SUPERSEDED",
+  "n": 0,
+  "superseded_from": "2026-12-20T05:00:00+00:00",
+  "reason": "model/feature change at the 2026-12-20 cutover (prereg v2 section 4)",
+  "evaluated_at": "2026-12-20T05:47:30.938856+00:00"
+}
