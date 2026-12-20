@@ -653,6 +653,23 @@ def _long_policy_state(gates: dict | None = None) -> dict:
 
 
 @model_release_guard()
+def _venue_performance_view() -> dict | None:
+    """Aggregate SHORT basket results at Bitget quotes (+funding, BTC hedge); no coin names.
+
+    Source: output/coin_venue_performance.json (scripts/coin_venue_performance.py, hourly).
+    The realized ledger above it is priced on Upbit KRW, which is not where the user trades.
+    """
+    doc = _safe_load_json(OUTPUT_DIR / "coin_venue_performance.json")
+    if not doc or "last_30d" not in doc:
+        return None
+    keys = ("short_net", "short_funded", "hedged", "actionable_short_net", "actionable_short_funded")
+    fields = ("n", "mean_pct", "nw_t", "positive_share")
+    pick = lambda block: {k: {f: (block.get(k) or {}).get(f) for f in fields} for k in keys}
+    return {"generated_at": doc.get("generated_at"), "windows": doc.get("windows"),
+            "first": doc.get("first"), "last": doc.get("last"), "venue_cost_bps": doc.get("venue_cost_bps"),
+            "last_30d": pick(doc["last_30d"]), "all": pick(doc.get("all") or {})}
+
+
 def build_summary_payload() -> dict:
     gate = _safe_load_json(OUTPUT_DIR / "gate_state.json") or {}
     drift = _safe_load_json(OUTPUT_DIR / "drift_state.json") or {}
@@ -704,6 +721,7 @@ def build_summary_payload() -> dict:
         },
         "realized_cohorts": cohorts,
         "realized_basis": "SHORT actionable only; WATCH_LONG observation only; paper/proxy returns",
+        "venue_performance": _venue_performance_view(),
         "prospective_experiment": prospective,
         "experiment_supervision": _safe_load_json(OUTPUT_DIR / "experiment_supervision/status.json"),
         "regime_observation": _safe_load_json(OUTPUT_DIR / "regime_observation/summary.json"),
