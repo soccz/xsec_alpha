@@ -30,12 +30,15 @@ import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
 
+from config import config as _config
+
 from utils.run_lock import stable_data_read_lock
 from utils.model_release import model_release_guard
 
 ROOT = Path(__file__).resolve().parent.parent
 HISTORY_FILE = ROOT / "output" / "wf_history.json"
 _DATA_ACCESS_LOCK_WAIT_SEC = 480.0
+_FEATURE_BAR = getattr(_config.Data, "FEATURE_BAR", "asof")
 _MIN_CROSS_SECTION = 20
 _LONG_TOP_N = 5
 
@@ -255,6 +258,7 @@ def _base_result(side: str, contract: dict, n_ts: int) -> dict:
         "feature_contract": "unified",
         "anchor_hours_utc": list(contract["anchor_hours_utc"]),
         "execution_lag_bars": 1,
+        "feature_bar": _FEATURE_BAR,
         "entry_price": "next_bar_open",
         "exit_price": f"open_after_{contract['horizon_h']}_bars",
         "non_overlapping": True,
@@ -351,8 +355,11 @@ def measure_side_ic(
             regime_active_slots += 1
 
         try:
-            # Live inference neutralizes missing factors only after z-scoring.
-            features = factor_df.xs(ts, level="timestamp").fillna(0)
+            # Live inference neutralizes missing factors only after z-scoring. Score the same bar
+            # live scores (config.Data.FEATURE_BAR): with the price DB repaired, the anchor bar is
+            # complete and scoring it would leave no gap before the next-open entry.
+            feature_ts = ts - pd.Timedelta(hours=1) if _FEATURE_BAR == "last_closed" else ts
+            features = factor_df.xs(feature_ts, level="timestamp").fillna(0)
         except KeyError:
             continue
         features = features[features.any(axis=1)]

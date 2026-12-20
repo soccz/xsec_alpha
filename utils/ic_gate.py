@@ -36,6 +36,8 @@ STATE_FILE = ROOT / "output" / "gate_state.json"
 FREEZE_THRESHOLD = 0.03
 WARN_THRESHOLD   = 0.05
 LOOKBACK = 3
+# new contract -> the contract it continues (same returns window, same live score)
+BRIDGED_CONTRACTS = {"absolute_open_lag1_anchors_closedbar_v1": "absolute_open_lag1_anchors_v1"}
 
 
 @dataclass
@@ -69,10 +71,16 @@ def _load_ics(path: Path) -> list[float]:
             None,
         )
         if latest_contract:
-            data = [
-                row for row in data
-                if row.get("contract_version") == latest_contract
-            ]
+            current = [row for row in data if row.get("contract_version") == latest_contract]
+            predecessor = BRIDGED_CONTRACTS.get(latest_contract)
+            if predecessor and len(current) < LOOKBACK:
+                # Declared-comparable contract change (2026-12-20 closed-bar cutover): keep the gate
+                # continuous with the predecessor's real reads until the new contract has a full
+                # window, so a freeze is not lifted just because the measurement was renamed.
+                # Unversioned pre-contract rows are never mixed in.
+                older = [row for row in data if row.get("contract_version") == predecessor]
+                current = older[-(LOOKBACK - len(current)):] + current
+            data = current
         return [float(r["ic"]) for r in data if "ic" in r and r["ic"] is not None]
     except Exception:
         return []
