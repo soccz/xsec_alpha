@@ -6,6 +6,13 @@ Codex, Claude 등 이 저장소를 수정하는 모든 에이전트에 적용한
 - systemd 서비스(alpha·measure·retrain·telegram-retry, user: experiment-supervisor·backup·btc-report·venue-performance 등)는 이 디렉터리 코드를 그대로 실행한다. **파일을 저장하는 순간 배포된다.** 운영 경로 코드는 git worktree(`$TMPDIR` 아래)에서 고치고 테스트한 뒤, 실행 사이에 fast-forward로 반영한다.
 - 감독 유닛(2026-12-20): 제한 540초(drop-in `timeout.conf`). SIGTERM을 받으면 `SupervisorTerminated`를 던지고 임시 폴더·잠금을 정리한 뒤 끝난다. 장부를 읽을 때 저장된 관찰을 전부 다시 계산하므로, 그 경로에서는 행마다 `pd.to_datetime`을 호출하지 않는다.
 - `btc/` 패키지(BTC 4h 리포트)와 `scripts/coin_venue_performance.py`는 alpha·파일럿의 import 체인 밖에 있다. 그 둘을 거기에 import하지 않는다.
+- **판단 봉 (2026-12-20 컷오버)**
+  - `config.Data.FEATURE_BAR=last_closed`: 기준 시각 t의 신호는 t−1h 닫힌 봉의 피처로 점수를 낸다. 진입·수익 구간은 그대로다.
+  - IC 계약은 `absolute_open_lag1_anchors_closedbar_v1`이다. `ic_gate`는 이 계약의 측정이 3회 미만이면 직전 v1 실측으로 창을 채운다.
+  - **복구된 DB에서 기준 시각 봉으로 점수를 내면 진입까지 간격이 0이 된다. 그러면 미시구조 효과로 값이 부푼다.** 새 측정 코드도 `FEATURE_BAR`를 따라야 한다.
+- **운영 DB 쓰기 작업** (예: `scripts/cutover_price_data.py`)
+  - 신호 시각 ±30분, 00:00 UTC 측정(23:45~00:20)을 피한다.
+  - 쓰기 전에 두 DB를 순차로 읽어 캐시를 데운다. 캐시가 차가우면 무작위 IO가 HDD를 막는다.
 - 운영 코드를 바꾸기 전에 다음을 확인한다:
   - import 스모크: `python -c 'import scripts.fetch_and_rank, scripts.supervise_experiment, utils.dashboard_publish, utils.forecast_audit, utils.rotation_pilot'`
   - 관련 pytest
