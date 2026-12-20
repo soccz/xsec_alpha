@@ -1,0 +1,10 @@
+[Unit]
+Description=xsec_alpha weekly 6h retraining, Sun 20:40 UTC (after the system dry-run at 20:00 refreshed the DB)
+
+[Timer]
+OnCalendar=Sun *-*-* 20:40:00 UTC
+Persistent=true
+AccuracySec=60s
+
+[Install]
+WantedBy=timers.target

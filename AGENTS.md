@@ -25,9 +25,15 @@ Codex, Claude 등 이 저장소를 수정하는 모든 에이전트에 적용한
 - 패키지 버전이 고정돼 있다: numpy 1.26.4, pandas 2.1.4, scipy 1.11.4(`~/.local`). `pip install --user`·`pip uninstall`을 금지한다.
 - 숨은 결합: `scripts/supervise_experiment.py`가 `scripts.fetch_and_rank`를 try 없이 import한다. 따라서 fetch_and_rank, config, utils.bitget, utils.logger, utils.run_lock, utils.model_release 중 하나라도 import가 깨지면 alpha와 파일럿 캡처가 함께 멈춘다.
 
-## 3. 모델 동결 (2026-10-04 결정)
-- 주간 재학습은 `--dry-run`으로만 돌린다(학습·측정만 하고 승격하지 않음). 6h/12h 운영 모델 교체는 사용자 결정으로만 한다.
-- 새 모델은 운영 모델을 덮어쓰지 않는다. 섀도 후보(모델 동물원)로 추가하고 `docs/prereg/` 사전등록을 따른다.
+## 3. 모델 교체 규칙 (2026-10-04 동결 → 2026-12-20 등록 절차로 변경)
+- **허용되는 자동 교체:** 등록된 절차에 따른 6h 교체만 자동으로 허용한다. 사용자 승인("이대로 가자")을 받았다.
+  - 절차 정의: `docs/prereg/coin_short_v3.md` 개정 1
+  - 실행: `xsec-retrain-weekly.timer`(일 20:40 UTC)가 `scripts/weekly_retrain.py`를 실행하고, 이 스크립트가 `retrain_pipeline.py --horizons 6 --min-delta 0`을 실행한다.
+  - 교체 결과는 텔레그램으로 알린다.
+- **여전히 사용자 결정이 필요한 것:** 12h 교체, `--force`, 일정 밖 수동 교체, 절차 자체의 변경. 이것들은 v3 검증을 무효로 만든다.
+- **시스템 재학습:** 시스템 유닛 `xsec-retrain`은 `--dry-run` drop-in을 유지한다. 측정만 하고 DB를 갱신한다.
+- **새 모델 연구:** 운영 모델을 덮어쓰지 않는다. 섀도 후보로 추가하고 `docs/prereg/` 사전등록을 따른다.
+- **반영 시 잠금 주의:** 비어 있는 calibration의 출처가 바뀌지 않는 모델이면 운영 값을 그대로 넘긴다(`_provenance.carried_forward`).
 
 ## 4. 사전등록 존중
 - README §14-bis 블록(450~476행)은 수정하지 않는다.
