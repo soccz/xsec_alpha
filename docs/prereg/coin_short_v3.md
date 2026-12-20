@@ -57,4 +57,23 @@ registration.
 
 ## Amendments
 
-(none)
+1. **Procedure-level validation** (2026-12-20 ~09:45 KST, before any v3 window; the first
+   window is 05:00Z, user decision "이대로 가자"). This replaces §"What changed" item 4.
+   - **Problem fixed:** a single model frozen for up to 150 days goes stale in this market.
+     v3 therefore tests the **operating procedure**, not one fitted model.
+   - **Procedure:**
+     - Weekly retraining of the 6h model by `scripts/retrain_pipeline.py --horizons 6 --min-delta 0`
+       on the repaired price DB.
+     - Promotion only when the new model's holdout IC is at least the incumbent's, and the
+       release validation passes.
+     - Scheduled by the user timer `xsec-retrain-weekly.timer`, Sundays 20:40 UTC.
+   - **Initial model:** `f71c2e0437c80f95988db8efe584d50e7c11da219558cd2a9d90dd846b08ceb7`,
+     promoted 2026-12-20T00:41Z by that command. Pipeline holdout IC was 0.1144 vs the
+     incumbent's 0.0876. That holdout scores the anchor bar with no gap to entry, so it
+     overstates live skill.
+   - **Model changes do not split the series.** A model change made by this procedure keeps
+     the series going. Every window carries the live `model_sha256` (from the
+     recommendations CSV), and results are also reported per model version (descriptive).
+   - **Changes that do supersede v3:** the feature set, `FEATURE_BAR`, the selection rule,
+     costs, the retraining rule itself (horizon, gate, schedule), or any manual or `--force`
+     promotion outside the schedule.
